@@ -1,0 +1,837 @@
+// js/report.js
+
+document.addEventListener("DOMContentLoaded", function() {
+    
+    // --- 'Tangkap' 2 Butang BARU ---
+    const modalOverlay = document.getElementById('customModalOverlay');
+    const modalTitle = document.getElementById('customModalTitle');
+    const modalMessage = document.getElementById('customModalMessage');
+    const modalPrimaryBtn = document.getElementById('customModalPrimaryBtn');
+    const modalSecondaryBtn = document.getElementById('customModalSecondaryBtn');
+    // --- TAMAT PERUBAHAN ---
+
+    if (localStorage.getItem('user_id')) {
+        // Hantar elemen modal ke fungsi fetchBooks
+        fetchBooks(modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn);
+    }
+    
+    // Pasang 'listener' umum untuk butang 'close' modal
+    modalPrimaryBtn.onclick = function() {
+        modalOverlay.classList.remove('show');
+    };
+    modalSecondaryBtn.onclick = function() {
+        modalOverlay.classList.remove('show');
+    };
+});
+
+// FUNGSI UTAMA: Panggil API 'get_all_books.php'
+function fetchBooks(modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn) {
+    
+    const apiUrl = 'http://localhost/webAPI/API/get_all_books.php';
+
+    fetch(apiUrl)
+        .then(response => {
+            if (response.status === 401) {
+                // --- Guna Modal untuk 'Sesi Tamat' (1 Butang) ---
+                modalTitle.textContent = "Session Expired";
+                modalMessage.textContent = "Please log in again.";
+                modalPrimaryBtn.textContent = "OK";
+                modalSecondaryBtn.style.display = "none";
+                modalOverlay.classList.add('show');
+                
+                modalPrimaryBtn.onclick = function() {
+                    window.location.href = 'login.html';
+                };
+                // --- TAMAT ---
+                throw new Error('Unauthorized');
+            }
+            if (!response.ok) {
+                throw new Error('Network response error');
+            }
+            return response.json();
+        })
+        .then(books => {
+            const tableBody = document.getElementById('book-table-body');
+            tableBody.innerHTML = ''; 
+            
+            let no = 1;
+            if (books.length > 0) {
+                books.forEach(book => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${no}</td>
+                        <td>${book.id}</td>
+                        <td>${book.title}</td>
+                        <td>${book.author}</td>
+                        <td>${book.category}</td>
+                        <td>${book.price.toFixed(2)}</td>
+                        <td>${book.stock}</td>
+                        <td>
+                            <a href='edit_book.html?id=${book.id}' class='btn-edit'>Edit</a> 
+                            <button class='btn-delete' data-id='${book.id}' data-title='${book.title}'>Delete</button>
+                        </td>
+                    `;
+                    tableBody.appendChild(row);
+                    no++;
+                });
+            } else {
+                tableBody.innerHTML = "<tr><td colspan='8' style='text-align:center;'>No books found in inventory.</td></tr>";
+            }
+
+            // Hantar elemen modal ke 'listener' butang 'delete'
+            addDeleteListeners(modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn);
+        })
+        .catch(error => {
+            if (error.message !== 'Unauthorized') {
+                console.error('Fetch error:', error);
+                // --- Guna Modal untuk 'Network Error' (1 Butang) ---
+                modalTitle.textContent = "Network Error";
+                modalMessage.textContent = "Failed to load data from server.";
+                modalPrimaryBtn.textContent = "OK";
+                modalSecondaryBtn.style.display = "none";
+                modalOverlay.classList.add('show');
+                
+                modalPrimaryBtn.onclick = function() {
+                    modalOverlay.classList.remove('show');
+                };
+                // --- TAMAT ---
+            }
+        });
+}
+
+// FUNGSI UNTUK PADAM BUKU
+function addDeleteListeners(modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn) {
+    const deleteButtons = document.querySelectorAll('.btn-delete');
+    deleteButtons.forEach(button => {
+        button.addEventListener('click', function() {
+            const bookId = this.dataset.id;
+            const bookTitle = this.dataset.title;
+
+            // --- PERUBAHAN (GANTI 'confirm()') ---
+            // 1. Setkan mesej & tajuk 'confirm'
+            modalTitle.textContent = "Confirm Deletion";
+            modalMessage.textContent = `Are you sure you want to delete "${bookTitle}" (ID: ${bookId})?`;
+            
+            // 2. Sediakan 2 Butang
+            modalPrimaryBtn.textContent = "Yes, Delete";
+            modalSecondaryBtn.textContent = "Cancel";
+            modalSecondaryBtn.style.display = "inline-block"; // Tunjuk Batal
+            
+            // 3. Paparkan Modal
+            modalOverlay.classList.add('show');
+            
+            // 4. 'Listen' untuk "Yes, Delete"
+            modalPrimaryBtn.onclick = function() {
+                // Sembunyi modal & jalankan 'fetch'
+                modalOverlay.classList.remove('show');
+                fetchDelete(bookId, modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn);
+            };
+            
+            // 5. 'Listen' untuk "Cancel"
+            modalSecondaryBtn.onclick = function() {
+                modalOverlay.classList.remove('show');
+            };
+            // --- TAMAT PERUBAHAN ---
+        });
+    });
+}
+
+// FUNGSI BARU: Asingkan 'fetch' 'delete'
+function fetchDelete(bookId, modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn) {
+    const deleteApiUrl = `http://localhost/webAPI/API/delete_book.php?id=${bookId}`;
+
+    fetch(deleteApiUrl, {
+        method: 'DELETE'
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // --- Guna Modal untuk 'Delete Success' (1 Butang) ---
+            modalTitle.textContent = "Deleted Successfully";
+            modalMessage.textContent = data.message;
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none";
+            modalOverlay.classList.add('show');
+            
+            modalPrimaryBtn.onclick = function() {
+                modalOverlay.classList.remove('show');
+                // Panggil semula fetchBooks untuk 'refresh'
+                fetchBooks(modalOverlay, modalTitle, modalMessage, modalPrimaryBtn, modalSecondaryBtn);
+            };
+            // --- TAMAT ---
+        } else {
+            // --- Guna Modal untuk 'Delete Fail' (1 Butang) ---
+            modalTitle.textContent = "Delete Failed";
+            modalMessage.textContent = 'Failed to delete: ' + data.error;
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none";
+            modalOverlay.classList.add('show');
+            modalPrimaryBtn.onclick = function() { modalOverlay.classList.remove('show'); };
+            // --- TAMAT ---
+        }
+    })
+    .catch(error => {
+        console.error('Delete error:', error);
+        // --- Guna Modal untuk 'Catch Error' (1 Butang) ---
+        modalTitle.textContent = "Error";
+        // INI MESEJ YANG AWAK NAMPAK DALAM GAMBAR:
+        modalMessage.textContent = "An error occurred while trying to delete."; 
+        modalPrimaryBtn.textContent = "OK";
+        modalSecondaryBtn.style.display = "none";
+        modalOverlay.classList.add('show');
+        modalPrimaryBtn.onclick = function() { modalOverlay.classList.remove('show'); };
+        // --- TAMAT ---
+    });
+}
+// js/add_book.js
+
+document.addEventListener("DOMContentLoaded", function() {
+    if (localStorage.getItem('user_id')) {
+        setupFormListener();
+    }
+});
+
+function setupFormListener() {
+    const form = document.getElementById('add-book-form');
+    const statusMessage = document.getElementById('form-status-message');
+    const submitButton = document.getElementById('submit-button');
+
+    // --- PEMBETULAN: 'Tangkap' 2 Butang BARU ---
+    const modalOverlay = document.getElementById('customModalOverlay');
+    const modalTitle = document.getElementById('customModalTitle');
+    const modalMessage = document.getElementById('customModalMessage');
+    const modalPrimaryBtn = document.getElementById('customModalPrimaryBtn');
+    const modalSecondaryBtn = document.getElementById('customModalSecondaryBtn');
+    // --- TAMAT PEMBETULAN ---
+
+    form.addEventListener('submit', function(event) {
+        event.preventDefault(); 
+        
+        // (Tukar ke Bahasa Inggeris)
+        statusMessage.textContent = 'Saving...'; 
+        statusMessage.style.color = '#333';
+        submitButton.disabled = true;
+        submitButton.textContent = 'Processing...';
+
+        const formData = new FormData(form);
+        const apiUrl = 'http://localhost/webAPI/API/create_book.php';
+
+        fetch(apiUrl, {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(errData => {
+                    throw new Error(errData.message || 'Server error. Please try again.');
+                });
+            }
+            return response.json();
+        })
+        .then(data => {
+            // --- PERUBAHAN: Guna Modal & 1 Butang (OK) ---
+            statusMessage.textContent = ''; // Kosongkan "Saving..."
+            
+            // (Tukar ke Bahasa Inggeris)
+            modalTitle.textContent = "Added Successfully!"; 
+            modalMessage.textContent = data.message; // Mesej dari API
+            
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+
+            modalOverlay.classList.add('show');
+            form.reset(); 
+            // --- TAMAT PERUBAHAN ---
+        })
+        .catch(error => {
+            // --- PERUBAHAN: Guna Modal & 1 Butang (OK) ---
+            statusMessage.textContent = ''; 
+            
+            // (Tukar ke Bahasa Inggeris)
+            modalTitle.textContent = "Error!"; 
+            modalMessage.textContent = error.message;
+
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+            
+            modalOverlay.classList.add('show');
+            // --- TAMAT PERUBAHAN ---
+        })
+        .finally(() => {
+            // (Tukar ke Bahasa Inggeris)
+            submitButton.disabled = false;
+            submitButton.textContent = 'Add Book'; 
+        });
+    });
+
+    // --- PEMBETULAN: Pasang 'listener' pada KEDUA-DUA butang ---
+    // 'Listen' bila "OK" ditutup
+    modalPrimaryBtn.onclick = function() {
+        modalOverlay.classList.remove('show');
+    };
+    // 'Listen' bila "Batal" ditutup
+    modalSecondaryBtn.onclick = function() {
+        modalOverlay.classList.remove('show');
+    };
+    // --- TAMAT PEMBETULAN ---
+}
+// js/auth.js
+
+// 'Tangkap' elemen modal di 'scope' global
+const modalOverlay = document.getElementById('customModalOverlay');
+const modalTitle = document.getElementById('customModalTitle');
+const modalMessage = document.getElementById('customModalMessage');
+
+// --- PERUBAHAN BARU: 'Tangkap' 2 Butang ---
+const modalPrimaryBtn = document.getElementById('customModalPrimaryBtn');
+const modalSecondaryBtn = document.getElementById('customModalSecondaryBtn');
+// --- TAMAT PERUBAHAN ---
+
+// 1. FUNGSI UNTUK 'CHECK' STATUS LOG MASUK
+function checkLoginStatus() {
+    const userId = localStorage.getItem('user_id');
+    const username = localStorage.getItem('username');
+
+    if (!userId || !username) {
+        
+        // Paparkan modal 'error' (Hanya 1 butang OK)
+        modalTitle.textContent = "Session Required";
+        modalMessage.textContent = "You need to log in to view this page.";
+        modalPrimaryBtn.textContent = "OK";
+        modalSecondaryBtn.style.display = "none"; // SEMBUNYIKAN Batal
+        modalOverlay.classList.add('show');
+        
+        // 'Listen' bila butang "OK" modal ditutup
+        modalPrimaryBtn.onclick = function() {
+            window.location.href = 'login.html';
+        };
+
+        return false; // Hentikan
+    }
+    return true; // Jika 'user' wujud
+}
+
+// 2. FUNGSI UNTUK URUSKAN 'LOGOUT'
+function setupLogoutButton() {
+    const logoutButton = document.getElementById('logoutbtn');
+    
+    if (logoutButton) {
+        logoutButton.addEventListener('click', function() {
+            
+            // --- PERUBAHAN BARU (GANTI 'confirm()') ---
+            
+            // 1. Setkan mesej & tajuk 'confirm'
+            modalTitle.textContent = "Confirm Log Out";
+            modalMessage.textContent = "Are you sure you want to log out?";
+            
+            // 2. Sediakan butang
+            modalPrimaryBtn.textContent = "Yes, Log Out";
+            modalSecondaryBtn.textContent = "Cancelled";
+            modalSecondaryBtn.style.display = "inline-block"; // TUNJUKKAN Batal
+            
+            // 3. Paparkan Modal
+            modalOverlay.classList.add('show');
+            
+            // 4. 'Listen' untuk "Ya, Log Keluar"
+            modalPrimaryBtn.onclick = function() {
+                // Sembunyikan modal
+                modalOverlay.classList.remove('show');
+                
+                // Jalankan 'fetch' 'logout'
+                fetchLogoutAPI();
+            };
+            
+            // 5. 'Listen' untuk "Batal"
+            modalSecondaryBtn.onclick = function() {
+                // Sembunyikan modal dan butang 'Batal'
+                modalOverlay.classList.remove('show');
+                modalSecondaryBtn.style.display = "none";
+                // Tiada 'action' lain
+            };
+            
+            // --- TAMAT PERUBAHAN ---
+        });
+    }
+}
+
+// FUNGSI BARU: Asingkan 'fetch' 'logout'
+function fetchLogoutAPI() {
+    fetch('http://localhost/webAPI/API/logout.php')
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                // Paparkan modal 'success' (Hanya 1 butang OK)
+                modalTitle.textContent = "Success";
+                modalMessage.textContent = "You have been logged out successfully.";
+                modalPrimaryBtn.textContent = "OK";
+                modalSecondaryBtn.style.display = "none";
+                modalOverlay.classList.add('show');
+                
+                modalPrimaryBtn.onclick = function() {
+                    localStorage.removeItem('user_id');
+                    localStorage.removeItem('username');
+                    window.location.href = 'login.html';
+                };
+            }
+        })
+        .catch(error => {
+            console.error('Logout API error:', error);
+            localStorage.removeItem('user_id');
+            localStorage.removeItem('username');
+            window.location.href = 'login.html';
+        });
+}
+
+// 3. JALANKAN FUNGSI
+const currentPage = window.location.pathname.split('/').pop();
+if (currentPage !== 'login.html' && currentPage !== 'register.html') {
+    if (checkLoginStatus()) {
+        setupLogoutButton();
+    }
+}
+// js/dashboard.js
+
+// 1. Tunggu semua HTML 'load'
+document.addEventListener("DOMContentLoaded", function() {
+
+    // --- PERUBAHAN BARU: 'Tangkap' Modal Custom ---
+    const modalOverlay = document.getElementById('customModalOverlay');
+    const modalTitle = document.getElementById('customModalTitle');
+    const modalMessage = document.getElementById('customModalMessage');
+    const modalCloseBtn = document.getElementById('customModalCloseBtn');
+    // --- TAMAT PERUBAHAN ---
+
+    // 2. Panggil fungsi untuk dapatkan data dashboard
+    // Kita 'pass' modal ke dalam fungsi
+    fetchDashboardData(modalOverlay, modalTitle, modalMessage);
+
+    // --- KOD LOGOUT TELAH DIPADAM ---
+    // (Fail 'auth.js' akan uruskan butang 'logout')
+
+
+    // --- PERUBAHAN BARU: 'Listen' bila butang "OK" modal ditutup ---
+    // (HANYA 'run' sekali bila laman 'load')
+    modalCloseBtn.addEventListener('click', function() {
+        // Cuma sembunyikan modal. 
+        // Logik 'redirect' akan diletak di tempat lain.
+        modalOverlay.classList.remove('show');
+    });
+    // --- TAMAT PERUBAHAN ---
+
+});
+
+// FUNGSI UTAMA: Panggil API dan isi data
+// (Kita tambah 'parameter' modal)
+function fetchDashboardData(modalOverlay, modalTitle, modalMessage) {
+    
+    const apiUrl = 'http://localhost/webAPI/API/get_dashboard.php';
+
+    fetch(apiUrl)
+        .then(response => {
+            // 'Check' jika session tamat (API hantar 401)
+            if (response.status === 401) {
+                
+                // --- PERUBAHAN BARU (GANTI 'alert') ---
+                // Setkan mesej & tajuk 'error' ke dalam 'body' modal
+                modalTitle.textContent = "Session Expired";
+                modalMessage.textContent = "Please log in again.";
+                
+                // Paparkan Modal
+                modalOverlay.classList.add('show');
+                
+                // 'Listen' bila modal ditutup -> 'redirect'
+                // Kita ganti 'listener' lama dengan yang spesifik ini
+                document.getElementById('customModalCloseBtn').onclick = function() {
+                    window.location.href = 'login.html';
+                };
+                // --- TAMAT PERUBAHAN ---
+
+                throw new Error('Unauthorized'); // Hentikan 'script'
+            }
+            if (!response.ok) {
+                throw new Error('Network response was not ok');
+            }
+            return response.json(); // Tukar data API ke JSON
+        })
+        .then(data => {
+            // 4. 'data' ialah objek JSON dari API
+            console.log(data); // Boleh 'check' data di Console
+
+            // 5. Masukkan data ke dalam HTML
+            document.getElementById('username-display').textContent = data.username;
+            document.getElementById('total-books').textContent = data.total_books;
+            document.getElementById('total-stock').textContent = data.total_stock;
+            
+            // Format nilai 'value' ke RM
+            let formattedValue = parseFloat(data.total_value).toFixed(2);
+            document.getElementById('total-value').textContent = `RM ${formattedValue}`;
+
+            // 6. 'Build' table stok rendah
+            const tableBody = document.getElementById('low-stock-body');
+            tableBody.innerHTML = ''; // Kosongkan "Memuatkan data..."
+
+            if (data.low_stock_items.length > 0) {
+                data.low_stock_items.forEach(item => {
+                    tableBody.innerHTML += `
+                        <tr>
+                            <td>${item.title}</td>
+                            <td style='color: red; font-weight: bold;'>${item.stock}</td>
+                            <td><a href='edit_book.html?id=${item.id}' class='btn-edit'>Tambah Stok</a></td>
+                        </tr>
+                    `;
+                });
+            } else {
+                // Jika tiada buku, papar mesej
+                tableBody.innerHTML = "<tr><td colspan='3' style='text-align:center;'>Bagus! Tiada buku yang stoknya rendah.</td></tr>";
+            }
+        })
+        .catch(error => {
+            if (error.message !== 'Unauthorized') { // Jangan papar 'error' 'Unauthorized'
+                console.error('Fetch error:', error);
+                
+                // --- PERUBAHAN BARU (UNTUK 'ERROR' LAIN) ---
+                // Papar 'error' jika API gagal 'load'
+                modalTitle.textContent = "Ralat Rangkaian";
+                modalMessage.textContent = "Gagal memuatkan data dari server. Sila periksa sambungan internet/API.";
+                modalOverlay.classList.add('show');
+                
+                // Pastikan bila 'close', ia cuma 'close' (bukan 'redirect')
+                document.getElementById('customModalCloseBtn').onclick = function() {
+                    modalOverlay.classList.remove('show');
+                };
+                // --- TAMAT PERUBAHAN ---
+            }
+        });
+}
+// js/edit_book.js
+
+// 0. Dapatkan ID buku dari URL
+const urlParams = new URLSearchParams(window.location.search);
+const bookId = urlParams.get('id');
+
+// 1. 'Event' ini akan 'run' selepas 'auth.js' 'check' 'login'
+document.addEventListener("DOMContentLoaded", function() {
+    
+    if (!bookId) {
+        // Kita guna 'alert' di sini sebab modal mungkin belum 'setup'
+        alert('Book ID not found.'); 
+        window.location.href = 'report.html';
+        return;
+    }
+    
+    if (localStorage.getItem('user_id')) {
+        loadBookData(); // Pergi 'fetch' data buku
+        setupFormListener(); // Sediakan borang untuk 'submit'
+    }
+});
+
+// FUNGSI 1: 'Fetch' data buku dan ISI borang
+function loadBookData() {
+    
+    const apiUrl = `http://localhost/webAPI/API/get_book_details.php?id=${bookId}`;
+
+    fetch(apiUrl)
+        .then(response => {
+            if (response.status === 404) {
+                throw new Error('Book not found or you do not have access.');
+            }
+            if (!response.ok) {
+                throw new Error('Error ' + response.status);
+            }
+            return response.json();
+        })
+        .then(book => {
+            // Isi data ke dalam borang
+            document.getElementById('book-title-header').textContent = book.title;
+            document.getElementById('title').value = book.title;
+            document.getElementById('author').value = book.author;
+            document.getElementById('category').value = book.category;
+            document.getElementById('price').value = book.price;
+            document.getElementById('stock').value = book.stock;
+        })
+        .catch(error => {
+            console.error('Fetch error:', error);
+            alert(error.message); // Guna 'alert' untuk 'error' 'load'
+            window.location.href = 'report.html'; 
+        });
+}
+
+
+// FUNGSI 2: 'Listen' pada 'submit' borang dan HANTAR data
+function setupFormListener() {
+    const form = document.getElementById('edit-book-form');
+    const statusMessage = document.getElementById('form-status-message');
+    const submitButton = document.getElementById('submit-button');
+
+    // --- PERUBAHAN BARU: 'Tangkap' 2 Butang BARU ---
+    const modalOverlay = document.getElementById('customModalOverlay');
+    const modalTitle = document.getElementById('customModalTitle');
+    const modalMessage = document.getElementById('customModalMessage');
+    const modalPrimaryBtn = document.getElementById('customModalPrimaryBtn');
+    const modalSecondaryBtn = document.getElementById('customModalSecondaryBtn');
+    // --- TAMAT PERUBAHAN ---
+
+    form.addEventListener('submit', function(event) {
+        event.preventDefault(); 
+
+        statusMessage.textContent = 'Updating...'; // (Tukar ke English)
+        statusMessage.style.color = '#333';
+        submitButton.disabled = true; 
+
+        const updatedData = {
+            title: document.getElementById('title').value,
+            author: document.getElementById('author').value,
+            category: document.getElementById('category').value,
+            price: parseFloat(document.getElementById('price').value),
+            stock: parseInt(document.getElementById('stock').value)
+        };
+
+        const apiUrl = `http://localhost/webAPI/API/update_book.php?id=${bookId}`;
+
+        fetch(apiUrl, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json' 
+            },
+            body: JSON.stringify(updatedData) 
+        })
+        .then(response => response.json()) 
+        .then(data => {
+            if (data.success) {
+                
+                // --- PERUBAHAN BARU (GANTI 'alert()') ---
+                statusMessage.textContent = ''; // Kosongkan "Updating..."
+                
+                // 1. Setkan mesej & tajuk 'success' ke dalam modal
+                modalTitle.textContent = "Update Successful!";
+                modalMessage.textContent = data.message;
+                
+                // 2. Sediakan butang (Hanya 'OK')
+                modalPrimaryBtn.textContent = "OK";
+                modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+                
+                // 3. Paparkan Modal
+                modalOverlay.classList.add('show');
+                
+                // 4. 'Listen' bila butang "OK" ditutup -> 'redirect'
+                modalPrimaryBtn.onclick = function() {
+                    window.location.href = 'report.html';
+                };
+                // --- TAMAT PERUBAHAN ---
+
+            } else {
+                // GAGAL (API pulangkan 'success: false')
+                throw new Error(data.message || 'Update failed.');
+            }
+        })
+        .catch(error => {
+            // GAGAL (Network error)
+            console.error('Update error:', error);
+            
+            // --- PERUBAHAN BARU (GANTI Teks Merah) ---
+            // 1. Setkan mesej & tajuk 'error' ke dalam modal
+            modalTitle.textContent = "Update Failed!";
+            modalMessage.textContent = error.message;
+
+            // 2. Sediakan butang (Hanya 'OK')
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none";
+            
+            // 3. Paparkan Modal
+            modalOverlay.classList.add('show');
+            
+            // 4. 'Listen' bila "OK" ditutup
+            modalPrimaryBtn.onclick = function() {
+                modalOverlay.classList.remove('show');
+            };
+            // --- TAMAT PERUBAHAN ---
+            
+            submitButton.disabled = false;
+        });
+    });
+    
+    // Pasang 'listener' 'default' (jika 'user' klik 'Batal')
+    modalSecondaryBtn.onclick = function() {
+        modalOverlay.classList.remove('show');
+    };
+}
+// js/faq.js
+// Kod ini mengawal 'accordion' buka-tutup
+
+// Tunggu semua HTML siap 'load'
+document.addEventListener("DOMContentLoaded", function() {
+    
+    // Dapatkan semua soalan
+    const questions = document.querySelectorAll(".faq-question");
+
+    questions.forEach(function(question) {
+      // Apabila soalan diklik
+      question.addEventListener("click", function() {
+        
+        // Dapatkan 'parent' (iaitu .faq-item-js)
+        const item = this.parentElement;
+        
+        // Toggle class 'active' pada parent
+        item.classList.toggle("active");
+
+        // Bonus: Tutup accordion lain (jika mahu 'uncomment')
+        // questions.forEach(function(otherQuestion) {
+        //   if (otherQuestion !== question) {
+        //     otherQuestion.parentElement.classList.remove("active");
+        //   }
+        // });
+
+      });
+    });
+
+});
+// js/login.js
+
+document.addEventListener("DOMContentLoaded", function() {
+
+    const loginForm = document.getElementById('login-form');
+
+    // --- PERUBAHAN BARU: 'Tangkap' 2 Butang BARU ---
+    const modalOverlay = document.getElementById('customModalOverlay');
+    const modalTitle = document.getElementById('customModalTitle');
+    const modalMessage = document.getElementById('customModalMessage');
+    const modalPrimaryBtn = document.getElementById('customModalPrimaryBtn');
+    const modalSecondaryBtn = document.getElementById('customModalSecondaryBtn');
+    // --- TAMAT PERUBAHAN ---
+
+
+    loginForm.addEventListener('submit', function(event) {
+        
+        event.preventDefault();
+        const formData = new FormData(loginForm);
+
+        fetch('http://localhost/webAPI/API/process_login.php', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => { 
+            if (!response.ok) {
+                return response.json().then(errData => {
+                    throw new Error(errData.message || 'Ralat server');
+                });
+            }
+            return response.json(); 
+        })
+        .then(data => {
+            // 7. DATA BERJAYA DIPROSES
+            localStorage.setItem('username', data.username);
+            localStorage.setItem('user_id', data.user_id);
+
+            // --- PERUBAHAN BARU: Guna 1 Butang (OK) ---
+            modalTitle.textContent = "Login Successful!";
+            modalMessage.textContent = "Welcome, " + data.username + "!";
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+            modalOverlay.classList.add('show');
+            
+            modalPrimaryBtn.onclick = function() {
+                window.location.href = 'index.html'; 
+            };
+            // --- TAMAT PERUBAHAN ---
+        })
+        .catch(error => {
+            // 8. JIKA ADA 'ERROR'
+            
+            // --- PERUBAHAN BARU: Guna 1 Butang (OK) ---
+            modalTitle.textContent = "Login Failed";
+            modalMessage.textContent = error.message; // Cth: "Username atau password salah!"
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+            modalOverlay.classList.add('show');
+            
+            // 'Listen' bila butang "OK" ditutup -> 'close' sahaja
+            modalPrimaryBtn.onclick = function() {
+                modalOverlay.classList.remove('show');
+            };
+            // --- TAMAT PERUBAHAN ---
+        });
+    });
+});
+// js/register.js
+
+document.addEventListener("DOMContentLoaded", function() {
+
+    const registerForm = document.getElementById('register-form');
+    const registerButton = document.getElementById('register-button');
+
+    // --- PERUBAHAN BARU: 'Tangkap' 2 Butang BARU ---
+    const modalOverlay = document.getElementById('customModalOverlay');
+    const modalTitle = document.getElementById('customModalTitle');
+    const modalMessage = document.getElementById('customModalMessage');
+    const modalPrimaryBtn = document.getElementById('customModalPrimaryBtn');
+    const modalSecondaryBtn = document.getElementById('customModalSecondaryBtn');
+    // --- TAMAT PERUBAHAN ---
+
+    registerForm.addEventListener('submit', function(event) {
+        event.preventDefault(); 
+
+        registerButton.textContent = 'Mendaftar...';
+        registerButton.disabled = true;
+
+        const formData = new FormData(registerForm);
+
+        fetch('http://localhost/webAPI/API/process_register.php', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(errData => {
+                    throw new Error(errData.message || 'Ralat pendaftaran tidak diketahui');
+                });
+            }
+            return response.json();
+        })
+        .then(data => {
+            // --- PERUBAHAN BARU (GANTI 'alert') ---
+            console.log(data);
+            
+            // 1. Setkan mesej & tajuk 'success' ke dalam modal
+            modalTitle.textContent = "Pendaftaran Berjaya!";
+            modalMessage.textContent = data.message; // Papar "Pendaftaran berjaya! Sila log masuk."
+            
+            // 2. Sediakan butang (Hanya 'OK')
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+            
+            // 3. Paparkan Modal
+            modalOverlay.classList.add('show');
+            
+            // 4. 'Listen' bila butang "OK" ditutup -> 'redirect'
+            modalPrimaryBtn.onclick = function() {
+                window.location.href = 'login.html';
+            };
+            // --- TAMAT PERUBAHAN ---
+        })
+        .catch(error => {
+            // --- PERUBAHAN BARU (GANTI Teks Merah) ---
+            console.error('Error:', error);
+            
+            // 1. Setkan mesej & tajuk 'error' ke dalam modal
+            modalTitle.textContent = "Pendaftaran Gagal!";
+            modalMessage.textContent = error.message; // Papar "Username atau email telah wujud"
+
+            // 2. Sediakan butang (Hanya 'OK')
+            modalPrimaryBtn.textContent = "OK";
+            modalSecondaryBtn.style.display = "none"; // Sembunyi Batal
+            
+            // 3. Paparkan Modal
+            modalOverlay.classList.add('show');
+            
+            // 4. 'Listen' bila butang "OK" ditutup -> 'close' sahaja
+            modalPrimaryBtn.onclick = function() {
+                modalOverlay.classList.remove('show');
+            };
+            // --- TAMAT PERUBAHAN ---
+
+            // Kembalikan butang ke keadaan asal
+            registerButton.textContent = 'Daftar';
+            registerButton.disabled = false;
+        });
+    });
+});
